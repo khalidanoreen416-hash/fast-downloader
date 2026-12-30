@@ -18,9 +18,13 @@ jobs:
           python-version: '3.11'
 
       - name: Install & Build EXE
+        shell: pwsh
         run: |
           pip install requests pyinstaller
-          pyinstaller --onefile --windowed --name "PlexoLiteDownloader" download.py
+          $pyFile = Get-ChildItem -Filter *.py | Select-Object -First 1
+          if (-not $pyFile) { Write-Error "Koi .py file nahi mili!"; exit 1 }
+          Write-Host "Building $($pyFile.Name)..."
+          pyinstaller --onefile --windowed --name "PlexoLiteDownloader" $pyFile.Name
 
       - name: Upload EXE
         uses: actions/upload-artifact@v4
