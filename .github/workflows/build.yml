@@ -1,9 +1,12 @@
-name: Build 32-bit & 64-bit Installers
+name: Build & Publish Installers
 
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -60,8 +63,9 @@ jobs:
           Set-Content -Path "setup.iss" -Value $iss
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" setup.iss
 
-      - name: Upload Setup Installer (${{ matrix.arch }})
-        uses: actions/upload-artifact@v4
+      - name: Publish to GitHub Releases (${{ matrix.arch }})
+        uses: softprops/action-gh-release@v2
         with:
-          name: PlexoLite-Installer-${{ matrix.arch }}
-          path: installer/PlexoLite_Setup_${{ matrix.arch }}.exe
+          tag_name: v1.0
+          name: PlexoLite Downloader v1.0
+          files: installer/PlexoLite_Setup_${{ matrix.arch }}.exe
