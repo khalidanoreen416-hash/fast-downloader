@@ -1,12 +1,10 @@
 import os
-import time
+import sys
 import socket
-import threading
+import winreg
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.poolmanager import PoolManager
-import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
 
 class SourceIPAdapter(HTTPAdapter):
     def __init__(self, source_ip, **kwargs):
@@ -21,19 +19,92 @@ class SourceIPAdapter(HTTPAdapter):
             source_address=(self.source_ip, 0)
         )
 
+def register_protocol():
+    try:
+        exe_path = os.path.abspath(sys.executable if getattr(sys, 'frozen', False) else os.path.abspath("downloader.py"))
+        cmd = f'"{exe_path}" "%1"' if getattr(sys, 'frozen', False) else f'"{sys.executable}" "{exe_path}" "%1"'
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\plexolite") as key:
+            winreg.SetValue(key, "", winreg.REG_SZ, "URL:PlexoLite Protocol")
+            winreg.SetValueEx(key, "URL Protocol", 0, winreg.REG_SZ, "")
+            with winreg.CreateKey(key, r"shell\open\command") as cmd_key:
+                winreg.SetValue(cmd_key, "", winreg.REG_SZ, cmd)
+    except Exception:
+        pass
+
+def get_active_ips():
+    ips = []
+    try:
+        hostname = socket.gethostname()
+        for info in socket.getaddrinfo(hostname, None, socket.AF_INET):
+            ip = info[4][0]
+            if not ip.startswith("127.") and not ip.startswith("169.254.") and ip not in ips:
+                ips.append(ip)
+    except Exception:
+        pass
+    return ips
+
+def download_chunk(url, start, end, part_file, progress_list, index, source_ip, ip_bytes):
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0',
+        'Range': f'bytes={start}-{end}'
+    }
+    session = requests.Session()
+    if source_ip:
+        adapter = SourceIPAdapter(source_ip)
+        session.mount('http://', adapter)
+        session.mount('https://', adapter)
+
+    r = session.get(url, headers=headers, stream=True, timeout=30)
+    with open(part_file, 'wb', buffering=1024*1024) as f:
+        for chunk in r.iter_content(chunk_size=131072):
+            if chunk:
+                f.write(chunk)
+                size = len(chunk)
+                progress_list[index] += size
+                if source_ip in ip_bytes:
+                    ip_bytes[source_ip] += size
+
+def merge_parts(part_files, save_path):
+    with open(save_path, 'wb', buffering=4*1024*1024) as outfile:
+        for part_file in part_files:
+            with open(part_file, 'rb') as infile:
+                while True:
+                    buf = infile.read(4*1024*1024)
+                    if not buf:
+                        break
+                    outfile.write(buf)
+            os.remove(part_file)
+import os
+import sys
+import time
+import threading
+import urllib.parse
+import requests
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox
+from engine import register_protocol, get_active_ips, download_chunk, merge_parts
+
 class PlexoLiteDownloader:
-    def __init__(self, root):
+    def __init__(self, root, initial_url=""):
         self.root = root
-        self.root.title("Multi-Network Combiner (Plexo Style)")
-        self.root.geometry("560x430")
+        self.root.title("PlexoLite Multi-Network Downloader")
+        self.root.geometry("560x440")
         self.root.resizable(False, False)
 
-        # URL Input
+        if os.path.exists("app_icon.ico"):
+            try:
+                self.root.iconbitmap("app_icon.ico")
+            except Exception:
+                pass
+
+        register_protocol()
+
         tk.Label(root, text="Direct Download Link (URL):", font=("Arial", 10, "bold")).pack(pady=(12, 4), anchor="w", padx=20)
         self.url_entry = tk.Entry(root, width=68)
         self.url_entry.pack(padx=20)
+        if initial_url:
+            self.url_entry.insert(0, initial_url)
 
-        # Active Networks Detection Frame
         self.net_frame = tk.LabelFrame(root, text="Active Internet Connections (Har Network ka Live Data)", font=("Arial", 9, "bold"))
         self.net_frame.pack(pady=10, padx=20, fill="x")
         
@@ -41,37 +112,22 @@ class PlexoLiteDownloader:
         self.ip_labels = {}
         self.load_networks()
 
-        # Threads & Speed Frame
         ctrl_frame = tk.Frame(root)
         ctrl_frame.pack(pady=5, padx=20, fill="x")
         tk.Label(ctrl_frame, text="Total Threads:").pack(side="left")
-        self.threads_var = tk.IntVar(value=16)
+        self.threads_var = tk.IntVar(value=24)
         tk.Spinbox(ctrl_frame, from_=4, to=32, textvariable=self.threads_var, width=5).pack(side="left", padx=8)
 
         self.speed_label = tk.Label(ctrl_frame, text="Total Speed: 0.00 MB/s", font=("Arial", 10, "bold"), fg="#d9534f")
         self.speed_label.pack(side="right")
 
-        # Download Button
         self.btn_download = tk.Button(root, text="Combine Networks & Start Download", bg="#28a745", fg="white", font=("Arial", 10, "bold"), command=self.start_download)
         self.btn_download.pack(pady=10)
 
-        # Progress Bar
         self.progress = ttk.Progressbar(root, orient="horizontal", length=520, mode="determinate")
         self.progress.pack(pady=4)
-        self.status_label = tk.Label(root, text="Ready", fg="blue", font=("Arial", 9))
+        self.status_label = tk.Label(root, text="Ready (Browser Extension Connected)", fg="blue", font=("Arial", 9))
         self.status_label.pack(pady=4)
-
-    def get_active_ips(self):
-        ips = []
-        try:
-            hostname = socket.gethostname()
-            for info in socket.getaddrinfo(hostname, None, socket.AF_INET):
-                ip = info[4][0]
-                if not ip.startswith("127.") and not ip.startswith("169.254.") and ip not in ips:
-                    ips.append(ip)
-        except Exception:
-            pass
-        return ips
 
     def load_networks(self):
         for widget in self.net_frame.winfo_children():
@@ -79,7 +135,7 @@ class PlexoLiteDownloader:
         self.ip_vars.clear()
         self.ip_labels.clear()
 
-        ips = self.get_active_ips()
+        ips = get_active_ips()
         if not ips:
             tk.Label(self.net_frame, text="Koi active network nahi mila!", fg="red").pack(pady=5)
         else:
@@ -110,27 +166,6 @@ class PlexoLiteDownloader:
         self.btn_download.config(state="disabled")
         threading.Thread(target=self.download_manager, args=(url, save_path, selected_ips), daemon=True).start()
 
-    def download_chunk(self, url, start, end, part_file, progress_list, index, source_ip, ip_bytes):
-        headers = {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0',
-            'Range': f'bytes={start}-{end}'
-        }
-        session = requests.Session()
-        if source_ip:
-            adapter = SourceIPAdapter(source_ip)
-            session.mount('http://', adapter)
-            session.mount('https://', adapter)
-
-        r = session.get(url, headers=headers, stream=True, timeout=30)
-        with open(part_file, 'wb', buffering=1024*1024) as f:
-            for chunk in r.iter_content(chunk_size=131072):
-                if chunk:
-                    f.write(chunk)
-                    size = len(chunk)
-                    progress_list[index] += size
-                    if source_ip in ip_bytes:
-                        ip_bytes[source_ip] += size
-
     def download_manager(self, url, save_path, selected_ips):
         headers_base = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0'}
         try:
@@ -153,7 +188,6 @@ class PlexoLiteDownloader:
             ip_bytes = {ip: 0 for ip in selected_ips}
             threads = []
             part_files = []
-
             last_time = time.time()
             last_downloaded = 0
 
@@ -164,9 +198,8 @@ class PlexoLiteDownloader:
                     end = total_size - 1 if i == num_threads - 1 else (start + chunk_size - 1)
                     part_file = f"{save_path}.part{i}"
                     part_files.append(part_file)
-                    
                     assigned_ip = selected_ips[i % len(selected_ips)] if selected_ips else None
-                    t = threading.Thread(target=self.download_chunk, args=(url, start, end, part_file, progress_list, i, assigned_ip, ip_bytes))
+                    t = threading.Thread(target=download_chunk, args=(url, start, end, part_file, progress_list, i, assigned_ip, ip_bytes))
                     threads.append(t)
                     t.start()
 
@@ -174,31 +207,20 @@ class PlexoLiteDownloader:
                     time.sleep(0.3)
                     now = time.time()
                     downloaded = sum(progress_list)
-                    
                     for ip, b_count in ip_bytes.items():
                         if ip in self.ip_labels:
                             self.ip_labels[ip].config(text=f"Downloaded: {b_count / (1024*1024):.1f} MB", fg="green")
-
                     if now - last_time >= 0.5:
                         speed = ((downloaded - last_downloaded) / (1024 * 1024)) / (now - last_time)
                         self.speed_label.config(text=f"Total Speed: {speed:.2f} MB/s")
                         last_time = now
                         last_downloaded = downloaded
-
                     self.progress["value"] = downloaded
                     percent = (downloaded / total_size) * 100
                     self.status_label.config(text=f"{len(selected_ips)} Networks Active | {percent:.1f}% ({downloaded / (1024*1024):.1f} / {total_size / (1024*1024):.1f} MB)")
 
                 self.status_label.config(text="Files ko jora ja raha hai...")
-                with open(save_path, 'wb', buffering=4*1024*1024) as outfile:
-                    for part_file in part_files:
-                        with open(part_file, 'rb') as infile:
-                            while True:
-                                buf = infile.read(4*1024*1024)
-                                if not buf:
-                                    break
-                                outfile.write(buf)
-                        os.remove(part_file)
+                merge_parts(part_files, save_path)
             else:
                 with requests.get(url, headers=headers_base, stream=True) as r:
                     downloaded = 0
@@ -222,6 +244,10 @@ class PlexoLiteDownloader:
             self.btn_download.config(state="normal")
 
 if __name__ == "__main__":
+    incoming_url = ""
+    if len(sys.argv) > 1 and sys.argv[1].startswith("plexolite://"):
+        raw = sys.argv[1].replace("plexolite://", "", 1)
+        incoming_url = urllib.parse.unquote(raw)
     root = tk.Tk()
-app = PlexoLiteDownloader(root)
-root.mainloop()
+    app = PlexoLiteDownloader(root, incoming_url)
+    root.mainloop()
