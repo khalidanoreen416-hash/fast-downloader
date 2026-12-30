@@ -4,40 +4,97 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>PlexoLite - Multi-Network Fast Downloader</title>
+  <script src="https://cloudflare.com"></script>
   <style>
-    body { font-family: Arial, sans-serif; background: #0f172a; color: #f8fafc; text-align: center; padding: 40px 20px; margin: 0; }
-    .box { max-width: 650px; margin: auto; background: #1e293b; padding: 35px; border-radius: 16px; box-shadow: 0 10px 25px rgba(0,0,0,0.4); }
+    body { font-family: 'Segoe UI', Arial, sans-serif; background: #0f172a; color: #f8fafc; text-align: center; padding: 40px 20px; margin: 0; }
+    .box { max-width: 700px; margin: auto; background: #1e293b; padding: 35px; border-radius: 16px; box-shadow: 0 10px 25px rgba(0,0,0,0.4); }
     h1 { color: #38bdf8; margin-bottom: 10px; }
+    h2 { color: #38bdf8; font-size: 18px; margin-top: 0; border-bottom: 1px solid #334155; padding-bottom: 8px; }
     p { color: #cbd5e1; line-height: 1.6; }
-    .btn { display: inline-block; margin: 12px 8px; padding: 14px 24px; font-size: 16px; font-weight: bold; color: #fff; text-decoration: none; border-radius: 8px; transition: 0.2s; }
+    .btn { display: inline-block; margin: 8px 6px; padding: 14px 22px; font-size: 15px; font-weight: bold; color: #fff; text-decoration: none; border-radius: 8px; transition: 0.2s; cursor: pointer; border: none; }
     .btn-64 { background: #22c55e; }
     .btn-64:hover { background: #16a34a; }
     .btn-32 { background: #3b82f6; }
     .btn-32:hover { background: #2563eb; }
-    .features { text-align: left; margin-top: 25px; background: #0f172a; padding: 20px; border-radius: 10px; }
-    .features li { margin: 8px 0; color: #e2e8f0; }
+    .btn-ext { background: #f59e0b; color: #0f172a; }
+    .btn-ext:hover { background: #d97706; }
+    .card { text-align: left; margin-top: 22px; background: #0f172a; padding: 20px 24px; border-radius: 10px; border: 1px solid #334155; }
+    .card ul, .card ol { margin: 10px 0 0 0; padding-left: 20px; }
+    .card li { margin: 8px 0; color: #e2e8f0; line-height: 1.5; }
+    code { background: #1e293b; color: #38bdf8; padding: 2px 6px; border-radius: 4px; font-family: monospace; }
   </style>
 </head>
 <body>
   <div class="box">
     <h1>PlexoLite Downloader</h1>
-    <p>Wi-Fi aur Mobile USB Tethering ko aik sath jor kar 32 threads par ultra-fast downloading karein.</p>
+    <p>Combine Wi-Fi and Mobile USB Tethering simultaneously with up to 32 threads for ultra-fast downloading.</p>
     
     <div>
-      <a class="btn btn-64" href="https://github.com">Download 64-Bit Setup</a>
-      <a class="btn btn-32" href="https://github.com">Download 32-Bit Setup</a>
+      <a id="dl64" class="btn btn-64" href="#">Download 64-Bit Setup</a>
+      <a id="dl32" class="btn btn-32" href="#">Download 32-Bit Setup</a>
+      <button onclick="downloadExtensionZip()" class="btn btn-ext">Download Chrome Extension (.zip)</button>
     </div>
 
-    <div class="features">
-      <strong>Key Features:</strong>
+    <div class="card">
+      <h2>Key Features</h2>
       <ul>
-        <li>Multiple Internet Connections (Wi-Fi + USB Tethering) Bonding</li>
-        <li>Up to 32 Multi-Connection Threads</li>
-        <li>Lightweight (2GB RAM PC par bhi smooth)</li>
-        <li>Chrome/Edge Browser Extension Support</li>
+        <li><strong>Multi-Network Bonding:</strong> Combines multiple internet connections (Wi-Fi + USB Tethering) at the same time.</li>
+        <li><strong>High-Speed Multi-Threading:</strong> Supports up to 32 parallel connections per file.</li>
+        <li><strong>Ultra-Lightweight:</strong> Runs smoothly even on low-RAM (2GB) Windows PCs.</li>
+        <li><strong>Browser Integration:</strong> Automatically catches downloads from Chrome &amp; Edge.</li>
       </ul>
     </div>
+
+    <div class="card">
+      <h2>How to Install Chrome / Edge Extension</h2>
+      <ol>
+        <li>First, install and open <strong>PlexoLite Downloader</strong> on your Windows PC once so it registers the browser protocol.</li>
+        <li>Click the <strong>Download Chrome Extension (.zip)</strong> button above and extract the downloaded zip file into a folder named <code>PlexoExtension</code>.</li>
+        <li>Open Google Chrome and go to <code>chrome://extensions</code> in the address bar.</li>
+        <li>Turn ON the <strong>Developer mode</strong> toggle switch in the top-right corner.</li>
+        <li>Click the <strong>Load unpacked</strong> button in the top-left corner and select the extracted <code>PlexoExtension</code> folder.</li>
+        <li>Done! Any download link you click in Chrome will now open automatically in PlexoLite Downloader.</li>
+      </ol>
+    </div>
   </div>
+
+  <script>
+    // Direct Artifact Links
+    const userRepo = "khalidanoreen416-hash/fast-downloader";
+    const runId = "52685107160";
+    document.getElementById("dl64").href = "https://github.com" + userRepo + "/actions/runs/" + runId + "/artifacts/18211904793";
+    document.getElementById("dl32").href = "https://github.com" + userRepo + "/actions/runs/" + runId + "/artifacts/18212834697";
+
+    // Instant Chrome Extension ZIP Generator
+    function downloadExtensionZip() {
+      const zip = new JSZip();
+      const folder = zip.folder("PlexoExtension");
+      
+      const manifest = {
+        manifest_version: 3,
+        name: "PlexoLite Download Catcher",
+        version: "1.0",
+        permissions: ["downloads"],
+        background: { service_worker: "background.js" }
+      };
+
+      const bgScript = `chrome.downloads.onCreated.addListener((item) => {
+  if (item.url && item.url.startsWith("http")) {
+    chrome.downloads.cancel(item.id);
+    chrome.tabs.create({ url: "plexolite://" + encodeURIComponent(item.url) });
+  }
+});`;
+
+      folder.file("manifest.json", JSON.stringify(manifest, null, 2));
+      folder.file("background.js", bgScript);
+
+      zip.generateAsync({ type: "blob" }).then(function(content) {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(content);
+        a.download = "PlexoExtension.zip";
+        a.click();
+      });
+    }
+  </script>
 </body>
 </html>
- 
