@@ -8,7 +8,6 @@ from urllib3.poolmanager import PoolManager
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
-# Custom Adapter jo har thread ko aik makhsoos Network (Wi-Fi ya USB) se jorta hai
 class SourceIPAdapter(HTTPAdapter):
     def __init__(self, source_ip, **kwargs):
         self.source_ip = source_ip
@@ -22,35 +21,25 @@ class SourceIPAdapter(HTTPAdapter):
             source_address=(self.source_ip, 0)
         )
 
-class PlexoCloneDownloader:
+class PlexoLiteDownloader:
     def __init__(self, root):
         self.root = root
         self.root.title("Multi-Network Combiner (Plexo Style)")
-        self.root.geometry("540x360")
+        self.root.geometry("560x430")
         self.root.resizable(False, False)
 
         # URL Input
         tk.Label(root, text="Direct Download Link (URL):", font=("Arial", 10, "bold")).pack(pady=(12, 4), anchor="w", padx=20)
-        self.url_entry = tk.Entry(root, width=65)
+        self.url_entry = tk.Entry(root, width=68)
         self.url_entry.pack(padx=20)
 
         # Active Networks Detection Frame
-        net_frame = tk.LabelFrame(root, text="Active Internet Connections (Auto-Detected)", font=("Arial", 9, "bold"))
-        net_frame.pack(pady=10, padx=20, fill="x")
+        self.net_frame = tk.LabelFrame(root, text="Active Internet Connections (Har Network ka Live Data)", font=("Arial", 9, "bold"))
+        self.net_frame.pack(pady=10, padx=20, fill="x")
         
-        self.ip_list = self.get_active_ips()
         self.ip_vars = []
-        
-        if not self.ip_list:
-            tk.Label(net_frame, text="Koi active network nahi mila! Default connection use hoga.", fg="red").pack(pady=5)
-        else:
-            for ip in self.ip_list:
-                var = tk.BooleanVar(value=True)
-                self.ip_vars.append((ip, var))
-                tk.Checkbutton(net_frame, text=f"Network Adapter IP: {ip}", variable=var, font=("Arial", 9)).pack(anchor="w", padx=10)
-
-        btn_refresh = tk.Button(net_frame, text="Refresh Networks", font=("Arial", 8), command=self.refresh_ui)
-        btn_refresh.pack(anchor="e", padx=10, pady=4)
+        self.ip_labels = {}
+        self.load_networks()
 
         # Threads & Speed Frame
         ctrl_frame = tk.Frame(root)
@@ -59,18 +48,18 @@ class PlexoCloneDownloader:
         self.threads_var = tk.IntVar(value=16)
         tk.Spinbox(ctrl_frame, from_=4, to=32, textvariable=self.threads_var, width=5).pack(side="left", padx=8)
 
-        self.speed_label = tk.Label(ctrl_frame, text="Combined Speed: 0.00 MB/s", font=("Arial", 10, "bold"), fg="#d9534f")
+        self.speed_label = tk.Label(ctrl_frame, text="Total Speed: 0.00 MB/s", font=("Arial", 10, "bold"), fg="#d9534f")
         self.speed_label.pack(side="right")
 
         # Download Button
-        self.btn_download = tk.Button(root, text="Combine Networks & Download", bg="#28a745", fg="white", font=("Arial", 10, "bold"), command=self.start_download)
-        self.btn_download.pack(pady=8)
+        self.btn_download = tk.Button(root, text="Combine Networks & Start Download", bg="#28a745", fg="white", font=("Arial", 10, "bold"), command=self.start_download)
+        self.btn_download.pack(pady=10)
 
         # Progress Bar
-        self.progress = ttk.Progressbar(root, orient="horizontal", length=500, mode="determinate")
+        self.progress = ttk.Progressbar(root, orient="horizontal", length=520, mode="determinate")
         self.progress.pack(pady=4)
-        self.status_label = tk.Label(root, text="Ready (Wi-Fi aur USB Tethering dono on rakhein)", fg="blue", font=("Arial", 9))
-        self.status_label.pack()
+        self.status_label = tk.Label(root, text="Ready", fg="blue", font=("Arial", 9))
+        self.status_label.pack(pady=4)
 
     def get_active_ips(self):
         ips = []
@@ -78,14 +67,33 @@ class PlexoCloneDownloader:
             hostname = socket.gethostname()
             for info in socket.getaddrinfo(hostname, None, socket.AF_INET):
                 ip = info[4][0]
-                if not ip.startswith("127.") and ip not in ips:
+                if not ip.startswith("127.") and not ip.startswith("169.254.") and ip not in ips:
                     ips.append(ip)
         except Exception:
             pass
         return ips
 
-    def refresh_ui(self):
-        messagebox.showinfo("Info", "Naya network (jaise mobile USB) lagane ke baad app dobara kholein taake IP load ho jaye.")
+    def load_networks(self):
+        for widget in self.net_frame.winfo_children():
+            widget.destroy()
+        self.ip_vars.clear()
+        self.ip_labels.clear()
+
+        ips = self.get_active_ips()
+        if not ips:
+            tk.Label(self.net_frame, text="Koi active network nahi mila!", fg="red").pack(pady=5)
+        else:
+            for ip in ips:
+                row = tk.Frame(self.net_frame)
+                row.pack(fill="x", padx=10, pady=2)
+                var = tk.BooleanVar(value=True)
+                self.ip_vars.append((ip, var))
+                tk.Checkbutton(row, text=f"IP: {ip}", variable=var, font=("Arial", 9, "bold")).pack(side="left")
+                lbl = tk.Label(row, text="Downloaded: 0.0 MB", fg="gray", font=("Arial", 9))
+                lbl.pack(side="right")
+                self.ip_labels[ip] = lbl
+
+        tk.Button(self.net_frame, text="Refresh Networks", font=("Arial", 8), command=self.load_networks).pack(anchor="e", padx=10, pady=4)
 
     def start_download(self):
         url = self.url_entry.get().strip()
@@ -94,7 +102,7 @@ class PlexoCloneDownloader:
             return
 
         selected_ips = [ip for ip, var in self.ip_vars if var.get()]
-        default_name = url.split("/")[-1].split("?")[0] or "combined_download.bin"
+        default_name = url.split("/")[-1].split("?")[0] or "combined_file.bin"
         save_path = filedialog.asksaveasfilename(initialfile=default_name)
         if not save_path:
             return
@@ -102,7 +110,7 @@ class PlexoCloneDownloader:
         self.btn_download.config(state="disabled")
         threading.Thread(target=self.download_manager, args=(url, save_path, selected_ips), daemon=True).start()
 
-    def download_chunk(self, url, start, end, part_file, progress_list, index, source_ip):
+    def download_chunk(self, url, start, end, part_file, progress_list, index, source_ip, ip_bytes):
         headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0',
             'Range': f'bytes={start}-{end}'
@@ -118,12 +126,15 @@ class PlexoCloneDownloader:
             for chunk in r.iter_content(chunk_size=131072):
                 if chunk:
                     f.write(chunk)
-                    progress_list[index] += len(chunk)
+                    size = len(chunk)
+                    progress_list[index] += size
+                    if source_ip in ip_bytes:
+                        ip_bytes[source_ip] += size
 
     def download_manager(self, url, save_path, selected_ips):
         headers_base = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0'}
         try:
-            self.status_label.config(text="File details check ho rahi hain...")
+            self.status_label.config(text="Server se rabta ho raha hai...")
             head = requests.head(url, headers=headers_base, allow_redirects=True, timeout=15)
             if 'content-length' not in head.headers:
                 head = requests.get(url, headers=headers_base, stream=True, timeout=15)
@@ -134,11 +145,12 @@ class PlexoCloneDownloader:
             num_threads = self.threads_var.get()
 
             if total_size == 0 or accept_ranges == 'none':
-                messagebox.showwarning("Warning", "Yeh server multi-connection support nahi karta, single network se download hoga.")
+                messagebox.showwarning("Warning", "Yeh server multi-connection support nahi karta.")
                 num_threads = 1
 
             self.progress["maximum"] = total_size if total_size > 0 else 100
             progress_list = [0] * num_threads
+            ip_bytes = {ip: 0 for ip in selected_ips}
             threads = []
             part_files = []
 
@@ -153,10 +165,8 @@ class PlexoCloneDownloader:
                     part_file = f"{save_path}.part{i}"
                     part_files.append(part_file)
                     
-                    # Har thread ko bari-bari mukhtalif Network IP assign karna
                     assigned_ip = selected_ips[i % len(selected_ips)] if selected_ips else None
-                    
-                    t = threading.Thread(target=self.download_chunk, args=(url, start, end, part_file, progress_list, i, assigned_ip))
+                    t = threading.Thread(target=self.download_chunk, args=(url, start, end, part_file, progress_list, i, assigned_ip, ip_bytes))
                     threads.append(t)
                     t.start()
 
@@ -164,18 +174,22 @@ class PlexoCloneDownloader:
                     time.sleep(0.3)
                     now = time.time()
                     downloaded = sum(progress_list)
+                    
+                    for ip, b_count in ip_bytes.items():
+                        if ip in self.ip_labels:
+                            self.ip_labels[ip].config(text=f"Downloaded: {b_count / (1024*1024):.1f} MB", fg="green")
+
                     if now - last_time >= 0.5:
                         speed = ((downloaded - last_downloaded) / (1024 * 1024)) / (now - last_time)
-                        self.speed_label.config(text=f"Combined Speed: {speed:.2f} MB/s")
+                        self.speed_label.config(text=f"Total Speed: {speed:.2f} MB/s")
                         last_time = now
                         last_downloaded = downloaded
 
                     self.progress["value"] = downloaded
                     percent = (downloaded / total_size) * 100
-                    net_count = len(selected_ips) if selected_ips else 1
-                    self.status_label.config(text=f"{net_count} Networks Combined | {percent:.1f}% ({downloaded / (1024*1024):.1f} / {total_size / (1024*1024):.1f} MB)")
+                    self.status_label.config(text=f"{len(selected_ips)} Networks Active | {percent:.1f}% ({downloaded / (1024*1024):.1f} / {total_size / (1024*1024):.1f} MB)")
 
-                self.status_label.config(text="Files ko merge kiya ja raha hai...")
+                self.status_label.config(text="Files ko jora ja raha hai...")
                 with open(save_path, 'wb', buffering=4*1024*1024) as outfile:
                     for part_file in part_files:
                         with open(part_file, 'rb') as infile:
@@ -197,8 +211,8 @@ class PlexoCloneDownloader:
                                     self.progress["value"] = downloaded
 
             self.progress["value"] = self.progress["maximum"]
-            self.speed_label.config(text="Combined Speed: Done!")
-            self.status_label.config(text="Mukammal! Tamam networks ki speed se download ho gaya.", fg="green")
+            self.speed_label.config(text="Total Speed: Done!")
+            self.status_label.config(text="Download Mukammal Ho Gaya!", fg="green")
             messagebox.showinfo("Success", "File kamyabi se download ho gayi!")
 
         except Exception as e:
@@ -209,5 +223,5 @@ class PlexoCloneDownloader:
 
 if __name__ == "__main__":
     root = tk.Tk()
-    app = PlexoCloneDownloader(root)
-    root.mainloop()
+app = PlexoLiteDownloader(root)
+root.mainloop()
