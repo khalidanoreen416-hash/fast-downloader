@@ -4,7 +4,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>PlexoLite - Multi-Network Fast Downloader</title>
-  <script src="https://cloudflare.com"></script>
   <style>
     body { font-family: 'Segoe UI', Arial, sans-serif; background: #0f172a; color: #f8fafc; text-align: center; padding: 40px 20px; margin: 0; }
     .box { max-width: 700px; margin: auto; background: #1e293b; padding: 35px; border-radius: 16px; box-shadow: 0 10px 25px rgba(0,0,0,0.4); }
@@ -59,41 +58,87 @@
   </div>
 
   <script>
-    // Direct Artifact Links
-    const userRepo = "khalidanoreen416-hash/fast-downloader";
-    const runId = "52685107160";
-    document.getElementById("dl64").href = "https://github.com" + userRepo + "/actions/runs/" + runId + "/artifacts/18211904793";
-    document.getElementById("dl32").href = "https://github.com" + userRepo + "/actions/runs/" + runId + "/artifacts/18212834697";
+    // Public Release Direct Links
+    const baseRelease = "https://github.com/khalidanoreen416-hash/fast-downloader/releases/download/v1.0/";
+    document.getElementById("dl64").href = baseRelease + "PlexoLite_Setup_x64.exe";
+    document.getElementById("dl32").href = baseRelease + "PlexoLite_Setup_x86.exe";
 
-    // Instant Chrome Extension ZIP Generator
+    // Zero-Dependency Pure JS ZIP Creator for Chrome Extension
+    function crc32(buf) {
+      let c = -1;
+      for (let i = 0; i < buf.length; i++) {
+        c ^= buf[i];
+        for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xEDB88320 & -(c & 1));
+      }
+      return (c ^ -1) >>> 0;
+    }
+
     function downloadExtensionZip() {
-      const zip = new JSZip();
-      const folder = zip.folder("PlexoExtension");
-      
-      const manifest = {
-        manifest_version: 3,
-        name: "PlexoLite Download Catcher",
-        version: "1.0",
-        permissions: ["downloads"],
-        background: { service_worker: "background.js" }
-      };
+      const enc = new TextEncoder();
+      const files = [
+        {
+          name: "PlexoExtension/manifest.json",
+          data: enc.encode(JSON.stringify({
+            manifest_version: 3,
+            name: "PlexoLite Download Catcher",
+            version: "1.0",
+            permissions: ["downloads"],
+            background: { service_worker: "background.js" }
+          }, null, 2))
+        },
+        {
+          name: "PlexoExtension/background.js",
+          data: enc.encode('chrome.downloads.onCreated.addListener((item) => {\n  if (item.url && item.url.startsWith("http")) {\n    chrome.downloads.cancel(item.id);\n    chrome.tabs.create({ url: "plexolite://" + encodeURIComponent(item.url) });\n  }\n});\n')
+        }
+      ];
 
-      const bgScript = `chrome.downloads.onCreated.addListener((item) => {
-  if (item.url && item.url.startsWith("http")) {
-    chrome.downloads.cancel(item.id);
-    chrome.tabs.create({ url: "plexolite://" + encodeURIComponent(item.url) });
-  }
-});`;
+      const parts = [], central = [];
+      let offset = 0;
 
-      folder.file("manifest.json", JSON.stringify(manifest, null, 2));
-      folder.file("background.js", bgScript);
+      for (const f of files) {
+        const nameBytes = enc.encode(f.name);
+        const crc = crc32(f.data);
+        const local = new Uint8Array(30 + nameBytes.length);
+        const lv = new DataView(local.buffer);
+        lv.setUint32(0, 0x04034b50, true);
+        lv.setUint16(4, 20, true);
+        lv.setUint32(14, crc, true);
+        lv.setUint32(18, f.data.length, true);
+        lv.setUint32(22, f.data.length, true);
+        lv.setUint16(26, nameBytes.length, true);
+        local.set(nameBytes, 30);
+        parts.push(local, f.data);
 
-      zip.generateAsync({ type: "blob" }).then(function(content) {
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(content);
-        a.download = "PlexoExtension.zip";
-        a.click();
-      });
+        const cd = new Uint8Array(46 + nameBytes.length);
+        const cv = new DataView(cd.buffer);
+        cv.setUint32(0, 0x02014b50, true);
+        cv.setUint16(4, 20, true);
+        cv.setUint16(6, 20, true);
+        cv.setUint32(16, crc, true);
+        cv.setUint32(20, f.data.length, true);
+        cv.setUint32(24, f.data.length, true);
+        cv.setUint16(28, nameBytes.length, true);
+        cv.setUint32(42, offset, true);
+        cd.set(nameBytes, 46);
+        central.push(cd);
+
+        offset += local.length + f.data.length;
+      }
+
+      const cdSize = central.reduce((s, a) => s + a.length, 0);
+      const eocd = new Uint8Array(22);
+      const ev = new DataView(eocd.buffer);
+      ev.setUint32(0, 0x06054b50, true);
+      ev.setUint16(8, files.length, true);
+      ev.setUint16(10, files.length, true);
+      ev.setUint32(12, cdSize, true);
+      ev.setUint32(16, offset, true);
+
+      const blob = new Blob([...parts, ...central, eocd], { type: "application/zip" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "PlexoExtension.zip";
+      a.click();
     }
   </script>
 </body>
