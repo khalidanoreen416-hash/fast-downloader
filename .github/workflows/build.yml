@@ -1,4 +1,4 @@
-name: Build EXE
+name: Build 32-bit & 64-bit Installers
 
 on:
   push:
@@ -7,27 +7,61 @@ on:
 
 jobs:
   build:
+    strategy:
+      matrix:
+        arch: ['x64', 'x86']
     runs-on: windows-latest
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Setup Python
+      - name: Setup Python (${{ matrix.arch }})
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          architecture: ${{ matrix.arch }}
 
-      - name: Install & Build EXE
+      - name: Build EXE with Engine & Custom Icon
         shell: pwsh
         run: |
           pip install requests pyinstaller
-          $pyFile = Get-ChildItem -Filter *.py | Select-Object -First 1
-          if (-not $pyFile) { Write-Error "Koi .py file nahi mili!"; exit 1 }
-          Write-Host "Building $($pyFile.Name)..."
-          pyinstaller --onefile --windowed --name "PlexoLiteDownloader" $pyFile.Name
+          if (-not (Test-Path "engine.py")) { Write-Error "engine.py file missing hai!"; exit 1 }
+          $extraArgs = @("--paths", ".", "--hidden-import=engine")
+          if (Test-Path "app_icon.ico") {
+            $extraArgs += "--icon=app_icon.ico"
+            $extraArgs += "--add-data=app_icon.ico;."
+          }
+          pyinstaller --onefile --windowed @extraArgs --name "PlexoLite" downloader.py
 
-      - name: Upload EXE
+      - name: Create Windows Setup Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y
+          $iconLine = if (Test-Path "app_icon.ico") { "SetupIconFile=app_icon.ico" } else { "" }
+          $iss = @"
+          [Setup]
+          AppName=PlexoLite Downloader
+          AppVersion=1.0
+          DefaultDirName={autopf}\PlexoLite
+          DefaultGroupName=PlexoLite Downloader
+          OutputDir=installer
+          OutputBaseFilename=PlexoLite_Setup_${{ matrix.arch }}
+          Compression=lzma
+          SolidCompression=yes
+          $iconLine
+          [Files]
+          Source: "dist\PlexoLite.exe"; DestDir: "{app}"; Flags: ignoreversion
+          [Icons]
+          Name: "{group}\PlexoLite Downloader"; Filename: "{app}\PlexoLite.exe"
+          Name: "{autodesktop}\PlexoLite Downloader"; Filename: "{app}\PlexoLite.exe"
+          [Run]
+          Filename: "{app}\PlexoLite.exe"; Description: "Launch PlexoLite"; Flags: nowait postinstall skipifsilent
+          "@
+          Set-Content -Path "setup.iss" -Value $iss
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" setup.iss
+
+      - name: Upload Setup Installer (${{ matrix.arch }})
         uses: actions/upload-artifact@v4
         with:
-          name: PlexoLiteDownloader-EXE
-          path: dist/PlexoLiteDownloader.exe
+          name: PlexoLite-Installer-${{ matrix.arch }}
+          path: installer/PlexoLite_Setup_${{ matrix.arch }}.exe
